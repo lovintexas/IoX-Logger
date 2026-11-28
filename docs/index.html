@@ -26,7 +26,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 
 <header class="hero"><div class="wrap">
 <h1>IoX Logger</h1>
-<p class="subtitle">Version 1.1.0 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
+<p class="subtitle">Version 1.1.5 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
 <div class="badges">
 <span class="badge">IoX</span>
 <span class="badge">Node Logging</span>
@@ -49,7 +49,8 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 <h2>Node Logging Features</h2>
 <ul>
 <li>Discover native IoX nodes and installed plugin nodes</li>
-<li>Log selected node and driver values</li>
+<li>Automatically identify descriptive plugin source names</li>
+<li>Log selected node and driver values, integer variables and state variables</li>
 <li>On-change or fixed-interval logging</li>
 <li>Enable, disable, edit, and delete individual loggers</li>
 <li>Graph historical values</li>
@@ -130,6 +131,9 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 </section>
 
 <section class="card">
+<p>For variables, select IoX / Integer Variables or IoX / State Variables as the source, select a variable by name, and choose Value. On Change for nodes and variables uses native IoX events when the authenticated subscription is ready, with five-second polling fallback. Fixed intervals use REST polling.</p>
+<p>Real-time event logging requires native IoX credentials. If credentials are unavailable or the subscription is interrupted, On Change logging falls back to approximately five-second polling. Real-time logging resumes automatically after reconnection. Intermediate changes between polls cannot be captured during fallback.</p>
+<p>Plugin source names are inferred from node metadata. Slot numbers are displayed when a descriptive name cannot be determined.</p>
 <h2>Managing Node Loggers</h2>
 <p>Individual loggers can be enabled, disabled, edited, or deleted from the web interface. Fixed-interval loggers can have their intervals adjusted.</p>
 </section>

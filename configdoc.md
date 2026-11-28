@@ -22,9 +22,9 @@ Replace `<eisy-ip-address>` with the IP address of your eisy.
 
 For example:
 
-    http://192.168.1.100:8765
+    https://192.168.1.100:8765
 
-The web interface is intended for use on your local network and does not currently provide user authentication.
+The web interface uses HTTPS and administrator authentication and is intended for use on your local network.
 
 ## Creating a Logger
 
@@ -35,5 +35,11 @@ From the web interface:
 3. Select the value/driver to log.
 4. Choose either On Change or Fixed Interval logging.
 5. Create the logger.
+
+For variables, choose IoX / Integer Variables or IoX / State Variables as the source, select the variable by name, and choose Value. On Change for nodes and variables uses native IoX events when the authenticated program-history subscription is ready; otherwise it polls every five seconds. Fixed intervals use REST polling.
+
+Native IoX credentials are required for real-time event logging. Without credentials or during a subscription outage, On Change logging uses approximately five-second polling. Event-based logging resumes automatically after reconnection. Intermediate changes between polls cannot be captured during fallback.
+
+Plugin source names are automatically inferred from node metadata, with slot numbers retained when a descriptive name cannot be determined.
 
 Historical data can then be graphed or downloaded as CSV.

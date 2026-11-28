@@ -1,6 +1,6 @@
 # IoX Logger
 
-**Version 1.1.4**
+**Version 1.1.5**
 
 IoX Logger is a plugin for Universal Devices IoX that records node values and program executions for historical analysis.
 
@@ -14,7 +14,9 @@ https://lovintexas.github.io/IoX-Logger/
 
 ### Node Logging
 - Discover native IoX nodes and installed plugin nodes
+- Automatically identify descriptive plugin source names across different node structures
 - Record selected node and driver values
+- Record integer and state variables by name, preserving precision
 - On-change or fixed-interval logging
 - Graph historical data
 - Download CSV data
@@ -76,6 +78,10 @@ Keep the web interface restricted to your trusted local network.
 3. Select the value or driver.
 4. Choose On Change or Fixed Interval logging.
 5. Create the logger.
+
+On Change for nodes and variables uses the native IoX event stream for real-time logging. Configure native IoX credentials in the web interface to enable event-based logging. If credentials are unavailable or the subscription is interrupted, logging falls back to approximately five-second REST polling. Real-time logging resumes automatically when the subscription recovers. Intermediate changes between polls cannot be captured during fallback. Fixed intervals use REST polling.
+
+Plugin source names are inferred from available node metadata. If a descriptive name cannot be determined, the plugin slot number is displayed.
 
 Historical values can be graphed or downloaded as CSV files.
 

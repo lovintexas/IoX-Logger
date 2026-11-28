@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import csv
+import html as html_lib
+from decimal import Decimal
 import io
 import ssl
 import json
@@ -42,6 +44,33 @@ AUTH_LOCK = threading.RLock()
 CSV_ROTATE_BYTES = 2 * 1024 * 1024       # 2 MB per file
 LOGGER_MAX_BYTES = 10 * 1024 * 1024      # 10 MB total per logger
 PLUGIN_MAX_BYTES = 1024 * 1024 * 1024    # 1 GB total CSV storage
+
+
+VARIABLE_SOURCES = {1: "IoX / Integer Variables", 2: "IoX / State Variables"}
+
+
+def variable_identity(address):
+    match = re.fullmatch(r"var:([12]):([1-9][0-9]*)", address)
+    return tuple(map(int, match.groups())) if match else None
+
+
+def variable_value(xml, kind, var_id):
+    root = ET.fromstring(xml)
+    for var in root.iter("var"):
+        if var.get("id") != str(var_id) or var.get("type", str(kind)) != str(kind):
+            continue
+        raw = var.findtext("val")
+        if raw is None:
+            raise ValueError("Variable response has no value")
+        precision = int(var.findtext("prec", "0"))
+        if not 0 <= precision <= 9:
+            raise ValueError("Invalid variable precision")
+        number = Decimal(raw)
+        # IoX normally returns scaled integers; accept explicit decimal values too.
+        if "." not in raw:
+            number = number.scaleb(-precision)
+        return format(number, f".{precision}f")
+    raise ValueError(f"Variable {kind}/{var_id} not found")
 
 
 class LoggerHTTPSServer(ThreadingHTTPServer):
@@ -247,7 +276,9 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        catalog = self.controller.web_catalog if self.controller else {}
+        catalog = dict(self.controller.web_catalog) if self.controller else {}
+        if self.controller:
+            catalog.update(self.controller.variable_catalog())
 
         source_options = []
         nodes_js = {}
@@ -255,13 +286,15 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
         def source_sort_key(source):
             if source == "native":
                 return (0, 0)
-            return (1, int(source))
+            if source.startswith("variables-"):
+                return (1, int(source[-1]))
+            return (2, int(source))
 
         for slot in sorted(catalog, key=source_sort_key):
             info = catalog[slot]
             source_name = info["source_name"]
             source_options.append(
-                f'<option value="{slot}">{source_name}</option>'
+                f'<option value="{slot}">{html_lib.escape(source_name)}</option>'
             )
             nodes_js[slot] = [
                 {"name": n["name"], "address": n["address"]}
@@ -270,7 +303,7 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
 
         import json
         source_html = "".join(source_options)
-        nodes_json = json.dumps(nodes_js)
+        nodes_json = json.dumps(nodes_js).replace("<", "\\u003c")
         if self.controller:
             with self.controller.logger_lock:
                 initial_loggers = [
@@ -280,7 +313,7 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
         else:
             initial_loggers = []
 
-        loggers_json = json.dumps(initial_loggers)
+        loggers_json = json.dumps(initial_loggers).replace("<", "\\u003c")
 
         html = f"""<!doctype html>
 <html>
@@ -669,7 +702,7 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
   </p>
 
   <p>
-    <label>Node:</label>
+    <label id="nodeLabel">Node:</label>
     <select id="node"></select>
   </p>
 
@@ -681,7 +714,7 @@ class LoggerWebHandler(BaseHTTPRequestHandler):
   <p>
     <label>Interval:</label>
     <select id="interval">
-      <option value="0">On Change (5 sec polling)</option>
+      <option value="0">On Change</option>
       <option value="60">1 minute</option>
       <option value="300" selected>5 minutes</option>
       <option value="600">10 minutes</option>
@@ -813,7 +846,7 @@ function renderLoggers() {{
             logger.value_name,
             logger.latest_value ?? "--",
             logger.interval === 0
-                ? "On Change (5 sec polling)"
+                ? "On Change"
                 : intervalMinutes + " min",
             lastSample,
             storage
@@ -882,7 +915,7 @@ async function editLoggerInterval(index) {{
     const message = document.getElementById("message");
 
     const labels = {{
-        0: "On Change (5 sec polling)",
+        0: "On Change",
         60: "1 minute",
         300: "5 minutes",
         600: "10 minutes",
@@ -1037,6 +1070,10 @@ async function addLogger() {{
     const intervalSelect = document.getElementById("interval");
     const message = document.getElementById("message");
 
+    if (!nodeSelect.value || !valueSelect.value) {{
+        message.textContent = "Select a node or variable and value first.";
+        return;
+    }}
     const payload = {{
         source_name:
             sourceSelect.options[sourceSelect.selectedIndex].text,
@@ -1071,6 +1108,7 @@ function loadNodes() {{
     const source = document.getElementById("source").value;
     const nodeSelect = document.getElementById("node");
     nodeSelect.innerHTML = "";
+    document.getElementById("nodeLabel").textContent = source.startsWith("variables-") ? "Variable:" : "Node:";
 
     for (const node of (nodes[source] || [])) {{
         const option = document.createElement("option");
@@ -1852,11 +1890,15 @@ if (!points.length) {{
 
             controller = self.controller
 
+            identity = variable_identity(address)
+            if identity:
+                self.send_json([{"driver": "VAL", "label": "Value"}])
+                return
+
             node_xml = controller.isy_helper.cmd(
                 f"/rest/nodes/{address}"
             )
             root = ET.fromstring(node_xml)
-
             node = root.find(".//node")
             family = node.find("family")
 
@@ -1948,6 +1990,9 @@ class Controller(udi_interface.Node):
         self.profile_definitions = {}
         self.web_catalog = {}
         self.program_isy = None
+        self.change_events_ready = False
+        self.change_event_generation = 0
+        self.change_event_versions = {}
         self.program_listeners = []
         self.program_history = ProgramHistory(AUTH_BASE / "persist")
 
@@ -2050,10 +2095,51 @@ class Controller(udi_interface.Node):
         # connection fields and session remain unchanged.
         isy.conn.__class__ = ProgramMonitorConnection
 
+        from pyisy.constants import ES_LOADED, ES_DISCONNECTED, ES_LOST_STREAM_CONNECTION, ES_CONNECTED, ES_INITIALIZING
+
+        def connection_changed(status):
+            if status not in (ES_LOADED, ES_DISCONNECTED, ES_LOST_STREAM_CONNECTION, ES_CONNECTED, ES_INITIALIZING):
+                return
+            with self.logger_lock:
+                self.change_events_ready = status == ES_LOADED
+                self.change_event_generation += 1
+            LOGGER.info("Node and variable event logging: %s", "active" if self.change_events_ready else "polling fallback")
+
+        self.program_listeners.append(isy.connection_events.subscribe(connection_changed))
+        original_variable_update = isy.variables.update_received
+
+        def variable_update(xmldoc):
+            try:
+                self.record_variable_event(xmldoc.toxml())
+            except Exception:
+                LOGGER.exception("Unable to record variable event")
+            return original_variable_update(xmldoc)
+
+        isy.variables.update_received = variable_update
+        def node_event_handler(handler):
+            def wrapped(xmldoc):
+                try:
+                    self.record_node_event(xmldoc.toxml())
+                except Exception:
+                    LOGGER.exception("Unable to record node event")
+                return handler(xmldoc)
+            return wrapped
+
+        isy.nodes.update_received = node_event_handler(
+            isy.nodes.update_received
+        )
+        isy.nodes.control_message_received = node_event_handler(
+            isy.nodes.control_message_received
+        )
+
         isy.auto_update = True
         LOGGER.info("Program monitor active: %d programs", count)
 
+
     def stop(self):
+        with self.logger_lock:
+            self.change_events_ready = False
+            self.change_event_generation += 1
         if self.program_isy is not None:
             self.program_isy.auto_update = False
             self.program_isy = None
@@ -2162,38 +2248,25 @@ class Controller(udi_interface.Node):
                 else:
                     source = str(slot)
 
+                parent_address = None
+                if source != "native":
+                    try:
+                        parent = node.parent_node
+                        parent_address = getattr(parent, "address", None)
+                    except Exception:
+                        pass
+
                 catalog.setdefault(source, []).append({
                     "name": node.name,
                     "address": node.address,
                     "nodedef": nodedef,
+                    "parent": parent_address,
                 })
 
             def source_sort_key(source):
                 if source == "native":
                     return (0, 0)
                 return (1, int(source))
-
-            for source in sorted(catalog, key=source_sort_key):
-                LOGGER.info("CATALOG SOURCE %s", source)
-
-                for item in sorted(
-                    catalog[source],
-                    key=lambda x: x["name"].lower(),
-                ):
-                    LOGGER.info(
-                        "CATALOG NODE source=%s name=%r "
-                        "address=%r nodedef=%r",
-                        source,
-                        item["name"],
-                        item["address"],
-                        item["nodedef"],
-                    )
-
-            LOGGER.info(
-                "CATALOG COMPLETE sources=%d nodes=%d",
-                len(catalog),
-                sum(len(nodes) for nodes in catalog.values()),
-            )
 
             self.web_catalog = {}
 
@@ -2205,15 +2278,65 @@ class Controller(udi_interface.Node):
                 else:
                     controller_nodes = [
                         n for n in nodes
-                        if n["address"] == (
-                            f"n{int(source):03d}_controller"
+                        if (
+                            str(n.get("nodedef") or "").lower().endswith(
+                                ("controller", "ctrl", "ctl")
+                            )
+                            or n["address"].lower().endswith(
+                                ("controller", "ctrl", "ctl")
+                            )
                         )
                     ]
 
-                    if controller_nodes:
+                    addresses = {n["address"] for n in nodes}
+                    roots = [
+                        n for n in nodes
+                        if not n.get("parent")
+                        or n["parent"] == n["address"]
+                        or n["parent"] not in addresses
+                    ]
+
+                    if len(controller_nodes) == 1:
                         source_name = controller_nodes[0]["name"]
+                    elif len(nodes) == 1:
+                        source_name = nodes[0]["name"]
+                    elif len(roots) == 1:
+                        source_name = roots[0]["name"]
                     else:
-                        source_name = f"Slot {source}"
+                        setup_nodes = [
+                            n for n in roots
+                            if (
+                                str(n.get("nodedef") or "").lower() == "setup"
+                                or n["address"].lower().endswith("_setup")
+                            )
+                        ]
+
+                        root_defs = {
+                            str(n.get("nodedef") or "").lower()
+                            for n in roots
+                        }
+
+                        root_words = [
+                            n["name"].split()
+                            for n in roots
+                            if n["name"].strip()
+                        ]
+
+                        if len(setup_nodes) == 1:
+                            source_name = setup_nodes[0]["name"]
+                        elif (
+                            len(roots) > 1
+                            and len(root_defs) == 1
+                            and "" not in root_defs
+                            and len(root_words) == len(roots)
+                            and len({
+                                words[0].casefold()
+                                for words in root_words
+                            }) == 1
+                        ):
+                            source_name = root_words[0][0]
+                        else:
+                            source_name = f"Slot {source}"
 
                 self.web_catalog[source] = {
                     "source_name": source_name,
@@ -2272,6 +2395,7 @@ class Controller(udi_interface.Node):
         )
         data = json.loads(raw)
 
+
         profiles = {}
         native_labels = {}
 
@@ -2280,7 +2404,6 @@ class Controller(udi_interface.Node):
 
             for instance in family.get("instances", []):
                 instance_id = str(instance.get("id", ""))
-
                 for nodedef in instance.get("nodedefs", []):
                     nodedef_id = nodedef.get("id")
                     if not nodedef_id:
@@ -2288,6 +2411,7 @@ class Controller(udi_interface.Node):
 
                     key = (family_id, instance_id, nodedef_id)
                     profiles[key] = nodedef
+
 
                     if family_id == "10":
                         continue
@@ -2314,11 +2438,31 @@ class Controller(udi_interface.Node):
         """Return cached native IoX driver labels."""
         return self.native_driver_labels.get(nodedef_id, {})
 
+    def variable_catalog(self):
+        catalog = {}
+        for kind, name in VARIABLE_SOURCES.items():
+            nodes = []
+            try:
+                root = ET.fromstring(self.isy_helper.cmd(
+                    f"/rest/vars/definitions/{kind}"
+                ))
+                for var in root.iter("e"):
+                    var_id = var.get("id", "")
+                    if not re.fullmatch(r"[1-9][0-9]*", var_id):
+                        continue
+                    nodes.append({"name": var.get("name") or f"Variable {var_id}",
+                                  "address": f"var:{kind}:{var_id}"})
+                nodes.sort(key=lambda node: node["name"].lower())
+            except Exception:
+                LOGGER.exception("Unable to discover %s", name)
+            catalog[f"variables-{kind}"] = {"source_name": name, "nodes": nodes}
+        return catalog
+
     def refresh_logger_metadata(self):
         """Refresh friendly names without changing logger identity."""
         node_index = {}
 
-        for slot, source in self.web_catalog.items():
+        for slot, source in {**self.web_catalog, **self.variable_catalog()}.items():
             for node in source["nodes"]:
                 node_index[node["address"]] = {
                     "slot": slot,
@@ -2345,7 +2489,9 @@ class Controller(udi_interface.Node):
 
             slot = info["slot"]
 
-            if slot == "native":
+            if variable_identity(address):
+                labels = {"VAL": "Value"}
+            elif slot == "native":
                 nodedef_id = info.get("nodedef")
                 cache_key = ("native", nodedef_id)
 
@@ -2493,6 +2639,15 @@ class Controller(udi_interface.Node):
                 "interval": int(data["interval"]),
                 "enabled": True,
             }
+
+            identity = variable_identity(entry["node_address"])
+            if identity:
+                kind, _ = identity
+                source = self.variable_catalog()[f"variables-{kind}"]
+                node = next((n for n in source["nodes"] if n["address"] == entry["node_address"]), None)
+                if node is None or entry["driver"] != "VAL":
+                    raise ValueError("Unknown variable or invalid variable driver")
+                entry.update(source_name=source["source_name"], node_name=node["name"], value_name="Value")
 
             if entry["interval"] != 0 and entry["interval"] < 60:
                 raise ValueError(
@@ -2659,7 +2814,7 @@ class Controller(udi_interface.Node):
                 entry["node_name"],
                 entry["value_name"],
                 (
-                    "On Change (5 sec polling)"
+                    "On Change"
                     if interval == 0
                     else f"{interval} seconds"
                 ),
@@ -2846,47 +3001,111 @@ class Controller(udi_interface.Node):
                 oldest.name,
             )
 
+    def record_variable_event(self, xml):
+        root = ET.fromstring(xml)
+        var = root.find(".//var")
+        if var is None or var.find("val") is None or var.find("init") is not None:
+            return
+        kind, var_id = int(var.get("type")), int(var.get("id"))
+        if kind not in VARIABLE_SOURCES:
+            return
+        address = f"var:{kind}:{var_id}"
+        with self.logger_lock:
+            current = self.find_logger(address, "VAL")
+            if current is None or int(current["interval"]) != 0:
+                return
+            value = variable_value(xml, kind, var_id)
+            timestamp = root.get("timestamp") or datetime.now().astimezone().isoformat(timespec="seconds")
+            key = (address, "VAL")
+            self.change_event_versions[key] = self.change_event_versions.get(key, 0) + 1
+            self.write_sample(current.copy(), value, timestamp, event=True)
+
+    def record_node_event(self, xml):
+        root = ET.fromstring(xml)
+        address = root.findtext("node")
+        driver = root.findtext("control")
+        action = root.find("action")
+        # Property reports carry a UOM; ignore ordinary control commands.
+        if not address or not driver or driver.startswith("_") or action is None:
+            return
+        if action.get("uom") is None or action.text is None:
+            return
+        with self.logger_lock:
+            current = self.find_logger(address, driver)
+            if current is None or int(current["interval"]) != 0:
+                return
+            value = root.findtext("fmtAct") or action.text
+            timestamp = root.get("timestamp") or datetime.now().astimezone().isoformat(timespec="seconds")
+            key = (address, driver)
+            self.change_event_versions[key] = self.change_event_versions.get(key, 0) + 1
+            self.write_sample(current.copy(), value, timestamp, event=True)
+
     def log_value(self, entry):
         address = entry["node_address"]
         driver = entry["driver"]
 
-        xml = self.isy_helper.cmd(
-            f"/rest/nodes/{address}"
-        )
-        root = ET.fromstring(xml)
+        identity = variable_identity(address)
+        with self.logger_lock:
+            key = (address, driver)
+            generation = self.change_event_generation
+            version = self.change_event_versions.get(key, 0)
+            if int(entry["interval"]) == 0:
+                current = self.find_logger(address, driver)
+                if current is None or int(current["interval"]) != 0:
+                    return
+                if self.change_events_ready and current.get("last_observed") is not None:
+                    return
+        if identity:
+            kind, var_id = identity
+            xml = self.isy_helper.cmd(f"/rest/vars/get/{kind}/{var_id}")
+            value = variable_value(xml, kind, var_id)
+        else:
+            xml = self.isy_helper.cmd(
+                f"/rest/nodes/{address}"
+            )
+            root = ET.fromstring(xml)
 
-        prop = root.find(
-            f".//property[@id='{driver}']"
-        )
-
-        if prop is None:
-            raise RuntimeError(
-                f"{driver} not found on {address}"
+            prop = root.find(
+                f".//property[@id='{driver}']"
             )
 
-        value = prop.get("formatted") or prop.get("value")
+            if prop is None:
+                raise RuntimeError(
+                    f"{driver} not found on {address}"
+                )
+
+            value = prop.get("formatted") or prop.get("value")
         timestamp = datetime.now().astimezone().isoformat(
             timespec="seconds"
         )
 
-        if int(entry["interval"]) == 0:
-            with self.logger_lock:
-                current = self.find_logger(
-                    address,
-                    driver,
-                    include_disabled=True,
-                )
-
-                if current is None:
+        with self.logger_lock:
+            if int(entry["interval"]) == 0:
+                current = self.find_logger(address, driver)
+                if current is None or int(current["interval"]) != 0:
                     return
+                if (
+                    generation != self.change_event_generation
+                    or version != self.change_event_versions.get(key, 0)
+                    or (
+                        self.change_events_ready
+                        and current.get("last_observed") is not None
+                    )
+                ):
+                    return
+            self.write_sample(entry, value, timestamp)
 
-                previous = current.get("last_observed")
-                current["latest_value"] = value
+    def write_sample(self, entry, value, timestamp, event=False):
+        # Caller holds logger_lock, serializing event and scheduler writes.
+        address, driver = entry["node_address"], entry["driver"]
+        current = self.find_logger(address, driver)
+        if current is None or int(current["interval"]) != int(entry["interval"]):
+            return
+        if int(entry["interval"]) == 0:
+            previous = current.get("last_observed")
+            current["latest_value"] = value
+            if previous == value or (previous is None and not event):
                 current["last_observed"] = value
-
-            # First observation establishes the baseline.
-            # Subsequent identical values are not written.
-            if previous is None or previous == value:
                 return
 
         csv_file = self.csv_path_for_logger(entry)
@@ -2924,6 +3143,8 @@ class Controller(udi_interface.Node):
             if current is not None:
                 current["latest_value"] = value
                 current["last_sample"] = timestamp
+                if int(entry["interval"]) == 0:
+                    current["last_observed"] = value
 
         LOGGER.info(
             "Logged %s - %s: %s",
@@ -2934,7 +3155,7 @@ class Controller(udi_interface.Node):
 
 
 if __name__ == "__main__":
-    polyglot.start("1.1.4")
+    polyglot.start("1.1.5")
 
     controller = Controller(polyglot)
     polyglot.addNode(controller)

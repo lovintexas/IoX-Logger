@@ -2,6 +2,16 @@
 
 All notable changes to IoX Logger will be documented in this file.
 
+## 1.1.5
+
+- Added integer and state variable logging with fixed intervals and native change events, with five-second polling fallback.
+- Added native node property change events using IoX formatted values and timestamps, with five-second polling fallback.
+- Reused existing graphs, CSV exports and storage limits.
+- Discover variable names from IoX when opening the web interface.
+- Improved automatic plugin source naming using controller nodes, primary node relationships, setup nodes and shared naming conventions.
+- Automatically resume real-time logging when the native IoX event stream reconnects.
+- Retain polling-based logging when native IoX credentials are unavailable or the event stream is disconnected.
+
 ## 1.1.4
 
 - Fixed native eisy-ui system backup permissions for the program history SQLite database.
