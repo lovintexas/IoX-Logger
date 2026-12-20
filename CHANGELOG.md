@@ -2,6 +2,18 @@
 
 All notable changes to IoX Logger will be documented in this file.
 
+## 1.1.6
+
+- Added persistent Program Save Count using native IoX configuration change events.
+- Added Program Save Count driver and Reset Save Count command to the controller node.
+- Added duplicate configuration signature suppression.
+- Preserve the counter across plugin restarts and system reboots.
+- Store the counter independently of program execution history.
+- Suppress counting during event subscription initialization.
+- Added backup read permissions for the counter database.
+- Fixed driver migration compatibility when upgrading existing controller nodes.
+- No additional polling or elevated filesystem permissions required.
+
 ## 1.1.5
 
 - Added integer and state variable logging with fixed intervals and native change events, with five-second polling fallback.

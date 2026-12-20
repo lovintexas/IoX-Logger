@@ -3,10 +3,13 @@
   <nodeDef id="ioxloggertest" nls="ioxloggertest">
     <sts>
       <st id="ST" editor="onoff"/>
+      <st id="GV1" editor="savecount"/>
     </sts>
     <cmds>
       <sends/>
-      <accepts/>
+      <accepts>
+        <cmd id="RESET_COUNT"/>
+      </accepts>
     </cmds>
   </nodeDef>
 </nodeDefs>

@@ -43,3 +43,19 @@ Native IoX credentials are required for real-time event logging. Without credent
 Plugin source names are automatically inferred from node metadata, with slot numbers retained when a descriptive name cannot be determined.
 
 Historical data can then be graphed or downloaded as CSV.
+
+## Program Save Count
+
+The IoX Logger controller node displays a persistent Program Save Count.
+
+The count increases when IoX reports a program configuration save.
+It can be used in IoX automation programs and reset using the
+Reset Save Count command.
+
+Native IoX credentials and an active event subscription are required.
+Saves occurring during plugin downtime, disconnection, or subscription
+initialization are not counted. Initialization may take approximately
+30–60 seconds after startup.
+
+The counter is independent of program execution history and its
+retention settings.

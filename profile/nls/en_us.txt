@@ -1,2 +1,4 @@
 ND-ioxloggertest-NAME = IoX Logger
 ST = Status
+ST-ioxloggertest-GV1-NAME = Program Save Count
+CMD-RESET_COUNT-NAME = Reset Save Count

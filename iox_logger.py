@@ -26,6 +26,7 @@ from iox_logger_sessions import (
     clear_login_failures,
 )
 from iox_logger_program_history import ProgramHistory
+from iox_logger_save_count import ProgramSaveCount
 
 
 import udi_interface
@@ -1980,6 +1981,7 @@ class Controller(udi_interface.Node):
 
     drivers = [
         {"driver": "ST", "value": 0, "uom": 2},
+        {"driver": "GV1", "value": 0, "uom": 56},
     ]
 
     def __init__(self, polyglot):
@@ -1995,6 +1997,58 @@ class Controller(udi_interface.Node):
         self.change_event_versions = {}
         self.program_listeners = []
         self.program_history = ProgramHistory(AUTH_BASE / "persist")
+        self.program_save_count = ProgramSaveCount(AUTH_BASE / "persist")
+
+    def updateDrivers(self, drivers):
+        """Preserve new drivers when loading existing node configuration."""
+        merged = []
+
+        cached = {
+            driver["driver"]: driver
+            for driver in drivers
+        }
+
+        for default in type(self).drivers:
+            driver = dict(default)
+            driver.update(cached.get(default["driver"], {}))
+            merged.append(driver)
+
+        super().updateDrivers(merged)
+
+    def reset_save_count(self, command=None):
+        with self.logger_lock:
+            self.program_save_count.reset()
+            self.setDriver("GV1", 0)
+        LOGGER.info("Program Save Count reset")
+
+    commands = {
+        "RESET_COUNT": reset_save_count,
+    }
+
+    def record_program_save_event(self, msg):
+        root = ET.fromstring(msg)
+
+        if root.findtext("control") != "_1":
+            return
+
+        if root.findtext("action") != "2":
+            return
+
+        signature = (root.findtext("eventInfo") or "").strip()
+
+        if not re.fullmatch(r"[0-9a-fA-F]+\.[0-9a-fA-F]+", signature):
+            return
+
+        with self.logger_lock:
+            count, incremented = self.program_save_count.observe(
+                signature.lower(),
+                baseline=not self.change_events_ready,
+            )
+
+            if incremented:
+                self.setDriver("GV1", count)
+                LOGGER.info("Program Save Count: %d", count)
+
 
     def _start_program_monitor(self, isy):
         """Monitor individual IoX Then/Else executions."""
@@ -2131,6 +2185,24 @@ class Controller(udi_interface.Node):
         isy.nodes.control_message_received = node_event_handler(
             isy.nodes.control_message_received
         )
+
+        # Observe program configuration changes before PyISY routing.
+        from pyisy.events import EventStream
+
+        if not hasattr(self, "_original_event_route"):
+            self._original_event_route = EventStream._route_message
+            original_route = self._original_event_route
+
+            def save_event_route(stream, msg):
+                try:
+                    if self.program_isy is not None:
+                        self.record_program_save_event(msg)
+                except Exception:
+                    LOGGER.exception("Unable to record program save event")
+
+                return original_route(stream, msg)
+
+            EventStream._route_message = save_event_route
 
         isy.auto_update = True
         LOGGER.info("Program monitor active: %d programs", count)
@@ -2353,6 +2425,9 @@ class Controller(udi_interface.Node):
 
         except Exception:
             LOGGER.exception("CATALOG ERROR")
+
+        with self.logger_lock:
+            self.setDriver("GV1", self.program_save_count.value(), force=True)
 
         self.setDriver("ST", 1)
 
@@ -3155,7 +3230,7 @@ class Controller(udi_interface.Node):
 
 
 if __name__ == "__main__":
-    polyglot.start("1.1.5")
+    polyglot.start("1.1.6")
 
     controller = Controller(polyglot)
     polyglot.addNode(controller)

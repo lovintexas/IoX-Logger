@@ -1,6 +1,6 @@
 # IoX Logger
 
-**Version 1.1.5**
+**Version 1.1.6**
 
 IoX Logger is a plugin for Universal Devices IoX that records node values and program executions for historical analysis.
 
@@ -31,6 +31,20 @@ https://lovintexas.github.io/IoX-Logger/
 - Search and sort execution history in the web interface
 - Download program execution history as CSV
 - Monitor all discovered IoX programs without modifying them
+
+### Program Save Count
+- Automatically count IoX program configuration saves using native IoX events.
+- Display the cumulative count on the IoX Logger controller node.
+- Use Program Save Count in IoX automation programs.
+- Reset the counter using the Reset Save Count command.
+- Preserve the count across plugin restarts and system reboots.
+- Operate independently of program execution history retention.
+- No additional configuration beyond existing native IoX credentials.
+
+Counting requires an active IoX event subscription. Saves made while
+the subscription is disconnected or initializing are not counted.
+Normal program executions and enable/disable operations do not
+increment the counter.
 
 ### Web Interface
 - HTTPS on port 8765 with automatic HTTP-to-HTTPS redirection

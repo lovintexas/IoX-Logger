@@ -26,7 +26,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 
 <header class="hero"><div class="wrap">
 <h1>IoX Logger</h1>
-<p class="subtitle">Version 1.1.5 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
+<p class="subtitle">Version 1.1.6 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
 <div class="badges">
 <span class="badge">IoX</span>
 <span class="badge">Node Logging</span>
@@ -169,6 +169,20 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 </section>
 
 <section class="card">
+<h2>Program Save Count</h2>
+<p>The IoX Logger controller node provides a persistent Program Save
+Count that increases when IoX reports a program configuration save.</p>
+<ul>
+<li>Use the count in IoX automation programs.</li>
+<li>Reset the count using the Reset Save Count command.</li>
+<li>Preserve the count across plugin restarts and system reboots.</li>
+<li>Operate independently of program execution history retention.</li>
+<li>No additional polling or elevated permissions required.</li>
+</ul>
+<p>Native IoX credentials and an active event subscription are required.
+Saves occurring during downtime, disconnection, or subscription
+initialization are not counted.</p>
+
 <h2>Program History Retention</h2>
 <p>Select the desired automatic retention period:</p>
 <table>
