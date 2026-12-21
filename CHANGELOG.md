@@ -2,6 +2,13 @@
 
 All notable changes to IoX Logger will be documented in this file.
 
+## 1.1.7
+
+- Fix native system backup permissions for IoX program credentials and TLS certificates on eisy and Polisy.
+- Automatically repair missing backup ACLs on existing credentials and certificates.
+- Preserve restricted access to sensitive files while allowing read-only access by the system backup service.
+- Remove duplicate authentication and TLS module code.
+
 ## 1.1.6
 
 - Added persistent Program Save Count using native IoX configuration change events.

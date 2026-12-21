@@ -3230,7 +3230,7 @@ class Controller(udi_interface.Node):
 
 
 if __name__ == "__main__":
-    polyglot.start("1.1.6")
+    polyglot.start("1.1.7")
 
     controller = Controller(polyglot)
     polyglot.addNode(controller)
