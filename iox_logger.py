@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import csv
+import hashlib
+import requests
 import html as html_lib
 from decimal import Decimal
 import io
@@ -27,6 +29,7 @@ from iox_logger_sessions import (
 )
 from iox_logger_program_history import ProgramHistory
 from iox_logger_save_count import ProgramSaveCount
+from iox_logger_config_flags import ConfigurationFlags
 
 
 import udi_interface
@@ -1982,6 +1985,15 @@ class Controller(udi_interface.Node):
     drivers = [
         {"driver": "ST", "value": 0, "uom": 2},
         {"driver": "GV1", "value": 0, "uom": 56},
+        {"driver": "GV2", "value": 0, "uom": 2},
+        {"driver": "GV3", "value": 0, "uom": 2},
+        {"driver": "GV4", "value": 0, "uom": 2},
+        {"driver": "GV5", "value": 0, "uom": 2},
+        {"driver": "GV6", "value": 0, "uom": 2},
+        {"driver": "GV7", "value": 0, "uom": 2},
+        {"driver": "GV8", "value": 0, "uom": 2},
+        {"driver": "GV9", "value": 0, "uom": 2},
+        {"driver": "GV10", "value": 0, "uom": 2},
     ]
 
     def __init__(self, polyglot):
@@ -1998,6 +2010,29 @@ class Controller(udi_interface.Node):
         self.program_listeners = []
         self.program_history = ProgramHistory(AUTH_BASE / "persist")
         self.program_save_count = ProgramSaveCount(AUTH_BASE / "persist")
+        self.configuration_flags = ConfigurationFlags(AUTH_BASE / "persist")
+        self.network_monitor_stop = threading.Event()
+        self.load_persistent_drivers()
+
+    def load_persistent_drivers(self):
+        """Initialize persistent drivers without transmitting updates."""
+        with self.logger_lock:
+            states = self.configuration_flags.states()
+
+            self.setDriver(
+                "GV1",
+                self.program_save_count.value(),
+                report=False,
+                uom=56,
+            )
+
+            for category, driver in self.CONFIG_FLAG_DRIVERS.items():
+                self.setDriver(
+                    driver,
+                    int(states[category]),
+                    report=False,
+                    uom=2,
+                )
 
     def updateDrivers(self, drivers):
         """Preserve new drivers when loading existing node configuration."""
@@ -2013,7 +2048,9 @@ class Controller(udi_interface.Node):
             driver.update(cached.get(default["driver"], {}))
             merged.append(driver)
 
-        super().updateDrivers(merged)
+        with self.logger_lock:
+            super().updateDrivers(merged)
+            self.load_persistent_drivers()
 
     def reset_save_count(self, command=None):
         with self.logger_lock:
@@ -2021,12 +2058,97 @@ class Controller(udi_interface.Node):
             self.setDriver("GV1", 0)
         LOGGER.info("Program Save Count reset")
 
+    CONFIG_FLAG_DRIVERS = {
+        "global": "GV2",
+        "programs": "GV3",
+        "devices": "GV4",
+        "scenes": "GV5",
+        "folders": "GV6",
+        "variables": "GV7",
+        "system": "GV8",
+        "network": "GV9",
+        "notifications": "GV10",
+    }
+
+    def report_configuration_flags(self, force=False):
+        with self.logger_lock:
+            states = self.configuration_flags.states()
+
+            # Report individual categories before the global flag.
+            for category, driver in self.CONFIG_FLAG_DRIVERS.items():
+                if category != "global":
+                    self.setDriver(
+                        driver, int(states[category]), force=force
+                    )
+
+            self.setDriver(
+                "GV2", int(states["global"]), force=force
+            )
+
+    def mark_configuration_changed(self, category):
+        with self.logger_lock:
+            if self.configuration_flags.mark(category):
+                self.report_configuration_flags()
+                LOGGER.info("Configuration changed: %s", category)
+
+    def reset_configuration_flags(self, command=None):
+        with self.logger_lock:
+            self.configuration_flags.reset()
+            self.report_configuration_flags(force=True)
+
+        LOGGER.info("All configuration flags reset")
+
     commands = {
         "RESET_COUNT": reset_save_count,
+        "RESET_CONFIG": reset_configuration_flags,
     }
+
+    def record_configuration_event(self, root):
+        control = root.findtext("control")
+        action = root.findtext("action")
+
+        with self.logger_lock:
+            if not self.change_events_ready:
+                return
+
+            if (
+                control == "_24"
+                and action == "1"
+                and root.findtext("node") in (
+                    "_sys_notify_short", "_sys_notify_full"
+                )
+            ):
+                self.mark_configuration_changed("notifications")
+            elif control == "_1" and action == "9":
+                self.mark_configuration_changed("variables")
+
+            elif control == "_4" and action == "3":
+                self.mark_configuration_changed("system")
+
+            elif control == "_3":
+                if action in ("NN", "NR", "EN", "PC", "WR"):
+                    self.mark_configuration_changed("devices")
+
+                elif action in ("GN", "GR", "GD", "RG"):
+                    self.mark_configuration_changed("scenes")
+
+                elif action in ("FN", "FR", "FD"):
+                    self.mark_configuration_changed("folders")
+
+                elif action == "MV":
+                    if root.find(".//linkType") is not None:
+                        self.mark_configuration_changed("scenes")
+                    else:
+                        self.mark_configuration_changed("devices")
+                        self.mark_configuration_changed("folders")
+
+                elif action == "WD":
+                    if root.findtext(".//status") == "1":
+                        self.mark_configuration_changed("devices")
 
     def record_program_save_event(self, msg):
         root = ET.fromstring(msg)
+        self.record_configuration_event(root)
 
         if root.findtext("control") != "_1":
             return
@@ -2048,6 +2170,7 @@ class Controller(udi_interface.Node):
             if incremented:
                 self.setDriver("GV1", count)
                 LOGGER.info("Program Save Count: %d", count)
+                self.mark_configuration_changed("programs")
 
 
     def _start_program_monitor(self, isy):
@@ -2209,6 +2332,7 @@ class Controller(udi_interface.Node):
 
 
     def stop(self):
+        self.network_monitor_stop.set()
         with self.logger_lock:
             self.change_events_ready = False
             self.change_event_generation += 1
@@ -2428,8 +2552,16 @@ class Controller(udi_interface.Node):
 
         with self.logger_lock:
             self.setDriver("GV1", self.program_save_count.value(), force=True)
+            self.report_configuration_flags(force=True)
 
         self.setDriver("ST", 1)
+
+        self.network_monitor_stop.clear()
+        threading.Thread(
+            target=self.network_configuration_loop,
+            name="NetworkConfigurationMonitor",
+            daemon=True,
+        ).start()
 
         threading.Thread(
             target=self.logging_loop,
@@ -2931,6 +3063,64 @@ class Controller(udi_interface.Node):
             )
 
             return entry
+
+    def check_network_configuration(self):
+        helper = self.isy_helper
+
+        if not helper.valid or helper.unauthorized:
+            return
+
+        scheme = "https" if helper._isy_https else "http"
+        url = (
+            f"{scheme}://{helper._isy_ip}:{helper._isy_port}"
+            "/rest/networking/resources"
+        )
+
+        with requests.get(
+            url,
+            auth=(helper._isy_user, helper._isy_pass),
+            verify=False,
+            timeout=(5, 10),
+        ) as response:
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+
+            if root.tag != "NetConfig":
+                raise ValueError("Unexpected network configuration XML")
+
+            signature = hashlib.sha256(
+                response.content
+            ).hexdigest()
+
+        with self.logger_lock:
+            if self.network_monitor_stop.is_set():
+                return
+
+            if self.configuration_flags.observe_network(signature):
+                self.report_configuration_flags()
+                LOGGER.info("Configuration changed: network resources")
+
+            if not getattr(self, "_network_monitor_verified", False):
+                self._network_monitor_verified = True
+                LOGGER.info(
+                    "Network configuration monitor active: "
+                    "%d resources, 300-second interval",
+                    len(root),
+                )
+
+    def network_configuration_loop(self):
+        """Check network resources independently of CSV logging."""
+        while not self.network_monitor_stop.is_set():
+            try:
+                self.check_network_configuration()
+            except Exception as exc:
+                LOGGER.warning(
+                    "Network configuration check failed: %s",
+                    type(exc).__name__,
+                )
+
+            if self.network_monitor_stop.wait(300):
+                break
 
     def logging_loop(self):
         """Single scheduler for all configured loggers."""

@@ -3,4 +3,7 @@
   <editor id="savecount">
     <range uom="56" min="0" max="2147483647" prec="0"/>
   </editor>
+  <editor id="configflag">
+    <range uom="2" subset="0,1"/>
+  </editor>
 </editors>

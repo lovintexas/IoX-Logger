@@ -4,11 +4,21 @@
     <sts>
       <st id="ST" editor="onoff"/>
       <st id="GV1" editor="savecount"/>
+      <st id="GV2" editor="configflag"/>
+      <st id="GV3" editor="configflag"/>
+      <st id="GV4" editor="configflag"/>
+      <st id="GV5" editor="configflag"/>
+      <st id="GV6" editor="configflag"/>
+      <st id="GV7" editor="configflag"/>
+      <st id="GV8" editor="configflag"/>
+      <st id="GV9" editor="configflag"/>
+      <st id="GV10" editor="configflag"/>
     </sts>
     <cmds>
       <sends/>
       <accepts>
         <cmd id="RESET_COUNT"/>
+        <cmd id="RESET_CONFIG"/>
       </accepts>
     </cmds>
   </nodeDef>
