@@ -1,6 +1,6 @@
 # IoX Logger
 
-**Version 1.1.7**
+**Version 1.2.0**
 
 IoX Logger is a plugin for Universal Devices IoX that records node values and program executions for historical analysis.
 
@@ -46,6 +46,37 @@ the subscription is disconnected or initializing are not counted.
 Normal program executions and enable/disable operations do not
 increment the counter.
 
+### Configuration Change Tracking
+
+The IoX Logger controller node provides persistent configuration
+change flags for the following categories:
+
+- Programs
+- Devices
+- Scenes
+- Folders
+- Variables
+- System Settings
+- Network Resources
+- Custom Notifications
+
+The global Configuration Changed flag becomes True whenever any
+individual category is marked as changed.
+
+All flags remain True until cleared using the Reset Configuration
+Flags command. They persist across plugin restarts and system reboots
+and are independent of the Program Save Count.
+
+Configuration events require native IoX credentials and an active
+event subscription. Events occurring during downtime, disconnection,
+or subscription initialization may be missed. Network resource
+changes are detected separately by comparing configuration signatures.
+
+Use the global flag in IoX automation programs to initiate an
+automatic system backup after configuration changes. Reset the flags
+after confirming a successful backup, provided no additional
+configuration changes occurred during the backup.
+
 ### Web Interface
 - HTTPS on port 8765 with automatic HTTP-to-HTTPS redirection
 - Administrator password protection
@@ -64,7 +95,7 @@ IoX Logger requires direct access to IoX to discover nodes and read their values
 
 After installation:
 
-1. Open **IoX Logger** in PG3x.
+1. Open the **IoX Logger** plugin.
 2. Go to **Configuration**.
 3. Enable **Allow Unrestricted ISY Access by Node Server**.
 4. Restart the plugin if necessary.

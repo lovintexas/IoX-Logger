@@ -59,3 +59,34 @@ initialization are not counted. Initialization may take approximately
 
 The counter is independent of program execution history and its
 retention settings.
+
+## Configuration Change Tracking
+
+The IoX Logger controller node provides persistent configuration
+change flags for the following categories:
+
+- Programs
+- Devices
+- Scenes
+- Folders
+- Variables
+- System Settings
+- Network Resources
+- Custom Notifications
+
+The global Configuration Changed flag becomes True whenever any
+individual category is marked as changed.
+
+All flags remain True until cleared using the Reset Configuration
+Flags command. They persist across plugin restarts and system reboots
+and are independent of the Program Save Count.
+
+Configuration events require native IoX credentials and an active
+event subscription. Events occurring during downtime, disconnection,
+or subscription initialization may be missed. Network resource
+changes are detected separately by comparing configuration signatures.
+
+Use the global flag in IoX automation programs to initiate an
+automatic system backup after configuration changes. Reset the flags
+after confirming a successful backup, provided no additional
+configuration changes occurred during the backup.

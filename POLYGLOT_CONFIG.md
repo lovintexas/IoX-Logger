@@ -25,6 +25,8 @@ Replace `<eisy-ip-address>` with the IP address of your eisy.
 - Configurable program history retention
 - Persistent Program Save Count
 - Reset Save Count command
+- Persistent configuration change flags
+- Reset Configuration Flags command
 - HTTPS and administrator authentication
 
 ## Program Save Count
@@ -39,12 +41,43 @@ Counting requires native IoX credentials and an active event
 subscription. Saves occurring during downtime, disconnection,
 or subscription initialization are not counted.
 
+## Configuration Change Tracking
+
+The IoX Logger controller node provides persistent configuration
+change flags for the following categories:
+
+- Programs
+- Devices
+- Scenes
+- Folders
+- Variables
+- System Settings
+- Network Resources
+- Custom Notifications
+
+The global Configuration Changed flag becomes True whenever any
+individual category is marked as changed.
+
+All flags remain True until cleared using the Reset Configuration
+Flags command. They persist across plugin restarts and system reboots
+and are independent of the Program Save Count.
+
+Configuration events require native IoX credentials and an active
+event subscription. Events occurring during downtime, disconnection,
+or subscription initialization may be missed. Network resource
+changes are detected separately by comparing configuration signatures.
+
+Use the global flag in IoX automation programs to initiate an
+automatic system backup after configuration changes. Reset the flags
+after confirming a successful backup, provided no additional
+configuration changes occurred during the backup.
+
 ## Storage
 
 Logger CSV data is stored in the plugin's local data directory.
 CSV files are automatically rotated as storage limits are reached.
 
-Program execution history and the program save counter are stored
+Program execution history, the program save counter, and configuration change flags are stored
 in separate persistent SQLite databases.
 
 ## IoX Access

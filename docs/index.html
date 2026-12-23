@@ -26,7 +26,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 
 <header class="hero"><div class="wrap">
 <h1>IoX Logger</h1>
-<p class="subtitle">Version 1.1.7 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
+<p class="subtitle">Version 1.2.0 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
 <div class="badges">
 <span class="badge">IoX</span>
 <span class="badge">Node Logging</span>
@@ -182,6 +182,23 @@ Count that increases when IoX reports a program configuration save.</p>
 <p>Native IoX credentials and an active event subscription are required.
 Saves occurring during downtime, disconnection, or subscription
 initialization are not counted.</p>
+
+<h2>Configuration Change Tracking</h2>
+<p>The IoX Logger controller node provides persistent configuration change flags:</p>
+<ul>
+<li>Programs Changed</li>
+<li>Devices Changed</li>
+<li>Scenes Changed</li>
+<li>Folders Changed</li>
+<li>Variables Changed</li>
+<li>System Settings Changed</li>
+<li>Network Resources Changed</li>
+<li>Custom Notifications Changed</li>
+</ul>
+<p>The global Configuration Changed flag becomes True whenever any individual category is marked as changed.</p>
+<p>All flags persist across plugin restarts and system reboots until cleared using the Reset Configuration Flags command. They are independent of the Program Save Count.</p>
+<p>Configuration events require native IoX credentials and an active event subscription. Events occurring during downtime, disconnection, or initialization may be missed. Network resource changes are detected separately by comparing configuration signatures.</p>
+<p>Use the global flag in IoX automation programs to initiate an automatic system backup after configuration changes. Reset the flags after confirming a successful backup, provided no additional configuration changes occurred during the backup.</p>
 
 <h2>Program History Retention</h2>
 <p>Select the desired automatic retention period:</p>

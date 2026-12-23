@@ -2,6 +2,20 @@
 
 All notable changes to IoX Logger will be documented in this file.
 
+## 1.2.0
+
+- Added persistent configuration change tracking for programs, devices, scenes, folders, variables, system settings, network resources, and custom notifications.
+- Added a global Configuration Changed flag and eight individual category flags to the controller node.
+- Added Reset Configuration Flags command.
+- Support automated system backups triggered by configuration changes.
+- Reuse native IoX events for event-based configuration change detection.
+- Detect network resource changes using persistent configuration signatures.
+- Suppress event-based configuration flags during subscription initialization.
+- Preserve configuration flags across plugin restarts and system reboots.
+- Store configuration flags independently of program execution history and Program Save Count.
+- Grant system backup read access to the configuration flags database.
+- Validated custom notification change detection using eisy UI.
+
 ## 1.1.7
 
 - Fix native system backup permissions for IoX program credentials and TLS certificates on eisy and Polisy.
