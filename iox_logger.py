@@ -7,6 +7,8 @@ import html as html_lib
 from decimal import Decimal
 import io
 import ssl
+import os
+import signal
 import json
 import re
 import threading
@@ -18,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from iox_logger_tls import ensure_certificate
 from iox_logger_auth import (
-    read_credentials, check_password, create_initial_password,
+    read_credentials, check_password,
     change_password, complete_recovery, recovery_path,
     save_program_credentials, read_program_credentials,
 )
@@ -30,6 +32,10 @@ from iox_logger_sessions import (
 from iox_logger_program_history import ProgramHistory
 from iox_logger_save_count import ProgramSaveCount
 from iox_logger_config_flags import ConfigurationFlags
+from iox_logger_setup import (
+    PORT, InitialSetupCode, LoggerSetupNotices, SetupCodeError,
+    install_setup_log_filter, local_editor_url,
+)
 
 
 import udi_interface
@@ -43,6 +49,8 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 CONFIG_FILE = DATA_DIR / "loggers.json"
 AUTH_BASE = Path(__file__).resolve().parent
 AUTH_LOCK = threading.RLock()
+VERSION = "1.2.1"
+EVENT_CONNECTION_GRACE = 90
 
 # CSV storage limits
 CSV_ROTATE_BYTES = 2 * 1024 * 1024       # 2 MB per file
@@ -1358,7 +1366,7 @@ setInterval(refreshLoggers, 10000);
                     if read_credentials(AUTH_BASE) is not None:
                         self.send_error(403, "Already configured")
                         return
-                    create_initial_password(AUTH_BASE, new)
+                    self.controller.setup_code.complete(self.client_address[0], data.get("code"), new)
                 elif path == "/api/auth/change":
                     if not validate_session(self.session_token()):
                         self.send_error(401)
@@ -1371,6 +1379,8 @@ setInterval(refreshLoggers, 10000);
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+        except SetupCodeError as exc:
+            self.send_json({"error": str(exc)}, status=exc.status)
         except (ValueError, TypeError, UnicodeError, AttributeError):
             self.send_error(400, "Invalid password request")
         except OSError:
@@ -1413,6 +1423,7 @@ setInterval(refreshLoggers, 10000);
                 save_program_credentials(
                     AUTH_BASE, username, password
                 )
+                self.controller.program_credentials_saved()
                 result = {"ok": True}
             elif parsed.path == "/add":
                 entry = self.controller.add_logger(data)
@@ -2012,7 +2023,79 @@ class Controller(udi_interface.Node):
         self.program_save_count = ProgramSaveCount(AUTH_BASE / "persist")
         self.configuration_flags = ConfigurationFlags(AUTH_BASE / "persist")
         self.network_monitor_stop = threading.Event()
+        self.setup_code = InitialSetupCode(AUTH_BASE)
+        self.setup_stop = threading.Event()
+        self.setup_thread = None
+        self.web_server = None
+        self._web_state = "blocked"
+        self._api_initialized = False
+        self._program_credential_state = "unknown"
+        self._event_down_since = time.monotonic()
+        cfg_path = AUTH_BASE / "configdoc.md"
+        cfgdoc = markdown2.markdown_path(str(cfg_path)) if cfg_path.is_file() else ""
+        self.setup_notices = LoggerSetupNotices(
+            polyglot, self.setup_code, cfgdoc, LOGGER, editor_url=local_editor_url(PORT)
+        )
         self.load_persistent_drivers()
+
+    def _publish_setup_notices(self):
+        if self.setup_stop.is_set():
+            return
+        if self.isy_helper.unauthorized:
+            api = "denied"
+        elif not self.isy_helper.valid:
+            api = "unavailable"
+        elif not self._api_initialized:
+            api = "restart"
+        else:
+            api = "ready"
+        with self.logger_lock:
+            credentials = self._program_credential_state
+            if (credentials == "connecting" and
+                    time.monotonic() - self._event_down_since >= EVENT_CONNECTION_GRACE):
+                credentials = "not_connected"
+        self.setup_notices.sync(api, self._web_state, credentials)
+
+    def _start_setup_notices(self):
+        # Called even if startup is blocked by missing IoX permissions.
+        if self.setup_stop.is_set():
+            return
+        try:
+            self._publish_setup_notices()
+        except Exception as exc:
+            LOGGER.warning("Setup status check failed (%s)", type(exc).__name__)
+        if self.setup_thread is None:
+            def loop():
+                while not self.setup_stop.wait(3):
+                    try:
+                        self._publish_setup_notices()
+                    except Exception as exc:
+                        LOGGER.warning("Setup status check failed (%s)", type(exc).__name__)
+            self.setup_thread = threading.Thread(
+                target=loop, name="LoggerSetupNotices", daemon=True
+            )
+            self.setup_thread.start()
+
+    def program_credentials_saved(self):
+        # The existing subscription retains the old login until restart.
+        with self.logger_lock:
+            self._program_credential_state = "restart"
+
+    def _read_monitor_credentials(self):
+        try:
+            credentials = read_program_credentials(AUTH_BASE)
+        except (OSError, ValueError, KeyError, TypeError):
+            with self.logger_lock:
+                if self._program_credential_state != "restart":
+                    self._program_credential_state = "invalid"
+            LOGGER.warning("Local IoX credential file is unreadable")
+            return None
+        with self.logger_lock:
+            if self._program_credential_state != "restart":
+                self._program_credential_state = "connecting" if credentials else "missing"
+                self._event_down_since = time.monotonic()
+        return credentials
+
 
     def load_persistent_drivers(self):
         """Initialize persistent drivers without transmitting updates."""
@@ -2177,6 +2260,10 @@ class Controller(udi_interface.Node):
         """Monitor individual IoX Then/Else executions."""
         from pyisy.programs.program import Program
 
+        credentials = self._read_monitor_credentials()
+        if credentials is None:
+            LOGGER.warning("Program monitor disabled: configure local IoX credentials in the HTML interface")
+            return
         self.program_isy = isy
 
         count = 0
@@ -2241,15 +2328,6 @@ class Controller(udi_interface.Node):
         # REST requests retain their original eisy-ui connection.
         import base64
 
-        credentials = read_program_credentials(AUTH_BASE)
-
-        if credentials is None:
-            LOGGER.warning(
-                "Program monitor disabled: configure native IoX "
-                "credentials in the HTML interface"
-            )
-            return
-
         username, password = credentials
 
         original_conn = isy.conn
@@ -2280,6 +2358,11 @@ class Controller(udi_interface.Node):
             with self.logger_lock:
                 self.change_events_ready = status == ES_LOADED
                 self.change_event_generation += 1
+                if self._program_credential_state != "restart":
+                    new_state = "connected" if self.change_events_ready else "connecting"
+                    if self._program_credential_state != new_state:
+                        self._event_down_since = time.monotonic()
+                    self._program_credential_state = new_state
             LOGGER.info("Node and variable event logging: %s", "active" if self.change_events_ready else "polling fallback")
 
         self.program_listeners.append(isy.connection_events.subscribe(connection_changed))
@@ -2332,7 +2415,9 @@ class Controller(udi_interface.Node):
 
 
     def stop(self):
+        self.setup_stop.set()
         self.network_monitor_stop.set()
+        self.setup_notices.close()
         with self.logger_lock:
             self.change_events_ready = False
             self.change_event_generation += 1
@@ -2366,12 +2451,16 @@ class Controller(udi_interface.Node):
 
         if self.isy_helper.unauthorized:
             LOGGER.error("Unrestricted ISY access is not authorized")
+            self._start_setup_notices()
             return
 
         if not self.isy_helper.valid:
             LOGGER.error("IoX connection information was not received")
+            self._start_setup_notices()
             return
 
+        self._api_initialized = True
+        self._read_monitor_credentials()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.configured_loggers = self.load_logger_config()
 
@@ -2398,7 +2487,7 @@ class Controller(udi_interface.Node):
             context.load_cert_chain(cert_file, key_file)
 
             self.web_server = LoggerHTTPSServer(
-                ("0.0.0.0", 8765),
+                ("0.0.0.0", PORT),
                 LoggerWebHandler,
                 context,
             )
@@ -2407,9 +2496,13 @@ class Controller(udi_interface.Node):
                 name="LoggerWeb",
                 daemon=True,
             ).start()
-            LOGGER.info("Logger web interface listening on port 8765")
+            self._web_state = "running"
+            LOGGER.info("Logger web interface listening on port %s", PORT)
         except Exception:
+            self._web_state = "failed"
             LOGGER.exception("Unable to start logger web interface")
+
+        self._start_setup_notices()
 
         # Diagnostic: catalog all Node Server nodes in IoX
         try:
@@ -2556,7 +2649,8 @@ class Controller(udi_interface.Node):
 
         self.setDriver("ST", 1)
 
-        self.network_monitor_stop.clear()
+        if self.setup_stop.is_set():
+            return
         threading.Thread(
             target=self.network_configuration_loop,
             name="NetworkConfigurationMonitor",
@@ -3126,7 +3220,7 @@ class Controller(udi_interface.Node):
         """Single scheduler for all configured loggers."""
         self.next_run = {}
 
-        while True:
+        while not self.network_monitor_stop.is_set():
             now = time.monotonic()
 
             try:
@@ -3179,7 +3273,7 @@ class Controller(udi_interface.Node):
             except Exception:
                 LOGGER.exception("Generic logger scheduler error")
 
-            time.sleep(1)
+            self.network_monitor_stop.wait(1)
 
     def rotate_csv_if_needed(self, entry):
         """Rotate a logger CSV and enforce its total storage limit."""
@@ -3420,20 +3514,37 @@ class Controller(udi_interface.Node):
 
 
 if __name__ == "__main__":
-    polyglot.start("1.2.0")
+    install_setup_log_filter(LOGGER)
+    polyglot.start(VERSION)
 
     controller = Controller(polyglot)
     polyglot.addNode(controller)
 
-    configuration_help = "./configdoc.md"
+    exiting = threading.Event()
 
-    if Path(configuration_help).is_file():
-        cfgdoc = markdown2.markdown_path(configuration_help)
-        polyglot.setCustomParamsDoc(cfgdoc)
+    def stop_requested(*args):
+        if exiting.is_set():
+            return
+        exiting.set()
+        # Remove setup secrets and stop local services before exit. Avoid
+        # SDK MQTT reconnects leaving a stopped plugin process behind.
+        timer = threading.Timer(8, os._exit, args=(0,))
+        timer.daemon = True
+        timer.start()
+        try:
+            controller.stop()
+        finally:
+            os._exit(0)
+
+    polyglot.subscribe(polyglot.STOP, stop_requested)
+    signal.signal(signal.SIGTERM, stop_requested)
+    signal.signal(signal.SIGINT, stop_requested)
 
     polyglot.ready()
     polyglot.updateProfile()
 
-    controller.start()
-
-    polyglot.runForever()
+    try:
+        controller.start()
+        polyglot.runForever()
+    finally:
+        controller.stop()

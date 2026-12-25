@@ -14,17 +14,20 @@ After enabling the permission, restart IoX Logger if it is already running.
 
 ## Web Interface
 
-Once IoX Logger is running, open the web interface at:
+Use the clickable HTTPS editor link in the Setup status above. If it is
+unreachable, use the same device address as the plugin manager with HTTPS port
+8765. First-time users receive a one-time setup code in the authenticated plugin
+Overview. The code expires after 15 minutes; restart IoX Logger for a new code.
+Existing web passwords remain valid. Use the editor only on a trusted local
+network.
 
-    http://<eisy-ip-address>:8765
+## Real-time IoX events
 
-Replace `<eisy-ip-address>` with the IP address of your eisy.
-
-For example:
-
-    https://192.168.1.100:8765
-
-The web interface uses HTTPS and administrator authentication and is intended for use on your local network.
+In the editor, scroll to **Program Monitor**, enter the local IoX username and
+password (not Portal credentials), choose **Save Credentials**, and restart the
+plugin. The credential warning clears after the IoX event subscription connects.
+If connection fails, check the saved details and IoX availability. A temporary
+subscription failure does not necessarily mean the credentials are incorrect.
 
 ## Creating a Logger
 

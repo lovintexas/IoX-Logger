@@ -1,6 +1,6 @@
 # IoX Logger
 
-**Version 1.2.0**
+**Version 1.2.1**
 
 IoX Logger is a plugin for Universal Devices IoX that records node values and program executions for historical analysis.
 
@@ -80,7 +80,8 @@ configuration changes occurred during the backup.
 ### Web Interface
 - HTTPS on port 8765 with automatic HTTP-to-HTTPS redirection
 - Administrator password protection
-- First-time password setup
+- First-time password setup with a short-lived code in the authenticated plugin Overview
+- Actionable setup notifications and a clickable HTTPS Configuration Help link
 - Session-based login and logout
 - Password change and recovery
 - Searchable program execution history
@@ -112,7 +113,7 @@ For example:
 
 The HTTPS certificate is locally generated and self-signed. Your browser may display a certificate warning.
 
-On first use, create an administrator password. Subsequent visits require login.
+On first use, open the clickable editor link in the plugin Overview notice and enter the one-time setup code to create an administrator password. The code expires after 15 minutes; restart the plugin for a new code. Subsequent visits require login. The setup notification clears after password creation, and the clickable editor link remains in Configuration Help.
 
 Keep the web interface restricted to your trusted local network.
 
@@ -140,7 +141,7 @@ Enter your **local IoX administrator credentials** in the Program Monitor sectio
 
 **Not Portal Credentials.**
 
-These credentials are separate from the IoX Logger web interface password.
+These credentials are separate from the IoX Logger web interface password. Save them and restart IoX Logger. The setup warning clears after the event subscription connects. A connection warning after the initialization grace period indicates that the event subscription is unavailable, not necessarily that credentials are wrong.
 
 ### Configuration
 

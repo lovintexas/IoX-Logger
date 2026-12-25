@@ -2,6 +2,15 @@
 
 All notable changes to IoX Logger will be documented in this file.
 
+## 1.2.1
+
+- Add conditional plugin Overview notices for missing unrestricted IoX API access, initial HTTPS editor setup, and native IoX credentials or unavailable event subscriptions.
+- Publish the detected local HTTPS editor link in Configuration Help; combine the initial link and single-use 15-minute setup code in one notice, and clear it after password creation.
+- Require the setup code for first-time password creation; preserve existing web passwords, native credentials, and logger history.
+- Clear expired or revoked setup codes from notices and Configuration Help, and remove owned setup notices on orderly shutdown.
+- Distinguish credential changes requiring restart from an event subscription outage; allow a 90-second connection grace period.
+- Synchronize current version information in the documentation.
+
 ## 1.2.0
 
 - Added persistent configuration change tracking for programs, devices, scenes, folders, variables, system settings, network resources, and custom notifications.

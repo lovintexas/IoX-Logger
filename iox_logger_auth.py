@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import stat
 import sys
 import tempfile
 import threading
@@ -16,7 +17,10 @@ RECOVERY_SECONDS = 900
 def auth_directory(base_dir):
     directory = Path(base_dir) / "persist"
     directory.mkdir(mode=0o770, parents=True, exist_ok=True)
-    directory.chmod(0o770)
+    # Avoid repeatedly changing the mode (and associated backup ACLs)
+    # when the setup-notice loop checks the password file.
+    if stat.S_IMODE(directory.stat().st_mode) != 0o770:
+        directory.chmod(0o770)
     return directory
 
 
@@ -287,4 +291,9 @@ def read_program_credentials(base_dir):
         pass  # Retain private permissions if ACL unavailable.
 
     data = json.loads(path.read_text())
-    return data["username"], data["password"]
+    if not isinstance(data, dict):
+        raise ValueError("Invalid IoX credential file")
+    username, password = data.get("username"), data.get("password")
+    if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
+        raise ValueError("Invalid IoX credential file")
+    return username, password

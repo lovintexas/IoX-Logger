@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IoX Logger 1.1.0 — Documentation</title>
+<title>IoX Logger 1.2.1 — Documentation</title>
 <style>
 :root{--bg:#f5f7fa;--card:#fff;--ink:#172033;--muted:#5e6b7a;--line:#dfe5ec;--hero:#10243d;--accent:#2f6f9f}
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
@@ -26,7 +26,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 
 <header class="hero"><div class="wrap">
 <h1>IoX Logger</h1>
-<p class="subtitle">Version 1.2.0 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
+<p class="subtitle">Version 1.2.1 — Historical node-value logging and automatic IoX program execution monitoring, with a secure local web interface.</p>
 <div class="badges">
 <span class="badge">IoX</span>
 <span class="badge">Node Logging</span>
@@ -105,7 +105,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 <code class="address">https://192.168.1.100:8765</code>
 <p>The web interface uses HTTPS with a locally generated self-signed certificate. Your browser may display a certificate warning.</p>
 <h3>Administrator Authentication</h3>
-<p>On first use, create an administrator password. Subsequent visits require login.</p>
+<p>On first use, open the clickable editor link in the authenticated plugin Overview notice and enter its one-time setup code to create an administrator password. The code expires after 15 minutes; restart the plugin for a new code. Subsequent visits require login. The setup notice clears after creation; the editor link remains in Configuration Help.</p>
 <ul>
 <li>Session-based login and logout</li>
 <li>Password change and recovery</li>
@@ -142,7 +142,7 @@ footer{color:var(--muted);text-align:center;padding:0 18px 35px;font-size:.9rem}
 <h2>Program Logger Configuration</h2>
 <p>Program Logger monitors IoX program execution events through the native IoX event stream.</p>
 <h3>Local IoX Credentials</h3>
-<p>Enter the local IoX administrator username and password in the Program Monitor configuration.</p>
+<p>Enter the local IoX administrator username and password in the Program Monitor configuration. Save credentials and restart the plugin. The credential warning clears when the event subscription connects.</p>
 <p class="note"><strong>Not Portal Credentials:</strong> These must be your local IoX credentials, not Universal Devices Portal credentials. They are also separate from your IoX Logger web administrator password.</p>
 <h3>Enabling Program Logging</h3>
 <ol>
@@ -253,6 +253,6 @@ initialization are not counted.</p>
 </section>
 
 </main>
-<footer>IoX Logger 1.1.0 — Universal Devices IoX</footer>
+<footer>IoX Logger 1.2.1 — Universal Devices IoX</footer>
 </body>
 </html>

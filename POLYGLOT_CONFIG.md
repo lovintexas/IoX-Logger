@@ -85,7 +85,11 @@ in separate persistent SQLite databases.
 This plugin requires unrestricted IoX access to discover and read
 node and variable values.
 
-Native IoX credentials are required for real-time event monitoring.
+Native IoX credentials are required for real-time event monitoring. Configure
+them in the editor's Program Monitor section, save and restart the plugin.
+The plugin Overview reports missing required access, first-time web setup
+(including a single-use 15-minute code), and native credential or event
+subscription problems. A clickable editor link remains in Configuration Help.
 
 ## Documentation
 
