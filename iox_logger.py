@@ -2450,7 +2450,7 @@ class Controller(udi_interface.Node):
             time.sleep(0.5)
 
         if self.isy_helper.unauthorized:
-            LOGGER.error("Unrestricted ISY access is not authorized")
+            LOGGER.error("IoX API Access is not enabled")
             self._start_setup_notices()
             return
 

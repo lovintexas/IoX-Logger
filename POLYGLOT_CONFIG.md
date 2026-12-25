@@ -82,7 +82,7 @@ in separate persistent SQLite databases.
 
 ## IoX Access
 
-This plugin requires unrestricted IoX access to discover and read
+This plugin requires IoX API access to discover and read
 node and variable values.
 
 Native IoX credentials are required for real-time event monitoring. Configure

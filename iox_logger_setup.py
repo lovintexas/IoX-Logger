@@ -186,8 +186,8 @@ class LoggerSetupNotices:
                 password_state, code = "invalid", None
             access_message = {
                 "denied": (
-                    "IoX API access is not authorized. Open this plugin's Configuration page, "
-                    "enable Allow Unrestricted ISY Access by Node Server, and restart IoX Logger. "
+                    "IoX API access is not enabled. Open this plugin's Configuration page, "
+                    "enable API Access, and restart IoX Logger. "
                     "Node logging and the editor require this permission."
                 ),
                 "unavailable": (

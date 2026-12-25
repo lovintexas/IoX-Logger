@@ -90,7 +90,7 @@ configuration changes occurred during the backup.
 
 Install **IoX Logger** from the Universal Devices Plugin Store.
 
-### Required IoX Permission
+### Required API Access
 
 IoX Logger requires direct access to IoX to discover nodes and read their values.
 
@@ -98,7 +98,7 @@ After installation:
 
 1. Open the **IoX Logger** plugin.
 2. Go to **Configuration**.
-3. Enable **Allow Unrestricted ISY Access by Node Server**.
+3. Enable **API Access**.
 4. Restart the plugin if necessary.
 
 ## Web Interface
@@ -164,7 +164,7 @@ Configuration, credentials, and historical data are stored locally on the eisy.
 
 - Universal Devices eisy running a compatible plugin environment
 - IoX
-- Unrestricted IoX access permission
+- IoX API access permission
 - TCP port 8765 available
 - Local IoX credentials for program monitoring
 

@@ -1,12 +1,12 @@
 # IoX Logger Configuration
 
-## Required Permission
+## Required API Access
 
 IoX Logger requires direct access to IoX in order to discover nodes and read their values.
 
 On this Configuration page, enable:
 
-**Allow Unrestricted ISY Access by Node Server**
+**API Access**
 
 This permission is required. Without it, IoX Logger cannot retrieve the IoX node catalog or log node values.
 

@@ -60,7 +60,7 @@ class SetupTests(unittest.TestCase):
 
     def test_permission_disabled_does_not_issue_a_code_or_claim_editor_running(self):
         self.notices.sync("denied", "blocked", "unknown")
-        self.assertIn("Allow Unrestricted ISY Access by Node Server", self.poly.Notices[ACCESS_NOTICE])
+        self.assertIn("API Access", self.poly.Notices[ACCESS_NOTICE])
         self.assertIn("restart", self.poly.Notices[ACCESS_NOTICE])
         self.assertNotIn(WEB_NOTICE, self.poly.Notices)
         self.assertIsNone(self.setup.code)
